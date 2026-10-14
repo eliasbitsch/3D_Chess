@@ -6,6 +6,9 @@ using UnityEngine;
 
 public class MultiplayerSession : MonoBehaviour
 {
+    [Tooltip("Off by default: single player vs. the engine. Tick to re-enable peer discovery.")]
+    public bool enable_multiplayer = false;
+
     public int host_port = 7777;
     public int guest_port = 8888;
 
@@ -25,6 +28,8 @@ public class MultiplayerSession : MonoBehaviour
 
     void Update()
     {
+        if (!enable_multiplayer) return;
+
         if (decided && !tcp_started)
         {
             Debug.Assert(isHost ^ isGuest);
@@ -58,6 +63,12 @@ public class MultiplayerSession : MonoBehaviour
 
     void Start()
     {
+        if (!enable_multiplayer)
+        {
+            Debug.Log("[MultiplayerSession] Parked: no discovery, no TCP. Single player vs. the engine.");
+            return;
+        }
+
         StartDiscovery();
     }
 

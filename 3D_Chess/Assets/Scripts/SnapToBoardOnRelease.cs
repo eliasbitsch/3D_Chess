@@ -207,7 +207,69 @@ public class SnapToBoardOnRelease : MonoBehaviour
         this.GetComponentInParent<GameManager>().ShowGameState();
     }
 
+    /// <summary>
+    /// Board transform this piece snaps to. Read-only on purpose - effects need to know
+    /// where the board is, but must not be able to re-parent a piece behind the snap's back.
+    /// </summary>
+    public Transform BoardTransform => board;
+
+    /// <summary>
+    /// World centre of a square, using the same origin and cell maths as the snap itself.
+    /// Exposed so anything that moves pieces on its own - the return-home flourish - lands
+    /// on exactly the spot the snap would pick, instead of copying the formula and drifting
+    /// away from it the first time the board is rescaled.
+    /// </summary>
+    public Vector3 WorldPositionForSquare(Square targetSquare)
+    {
+        if (board == null) return transform.position;
+
+        float originX = -boardWidth * 0.5f;
+        float originZ = -boardHeight * 0.5f;
+
+        int c = Mathf.Clamp(targetSquare.File - 1, 0, cols - 1);
+        int r = Mathf.Clamp(targetSquare.Rank - 1, 0, rows - 1);
+
+        float cx = originX + (c + 0.5f) * cellSize;
+        float cz = originZ + (r + 0.5f) * cellSize;
+
+        return board.TransformPoint(new Vector3(cx, 0f, cz)) + board.up * heightOffset;
+    }
+
+    /// <summary>
+    /// The square under a world point, using the snap's own cell maths. Unlike the drop
+    /// logic this does not clamp: a point beside the board is no square at all.
+    /// </summary>
+    public bool TryGetSquareAtWorld(Vector3 world, out Square square)
+    {
+        square = default;
+        if (board == null || cellSize <= 0f) return false;
+
+        Vector3 local = board.InverseTransformPoint(world);
+        int c = Mathf.FloorToInt((local.x + boardWidth * 0.5f) / cellSize);
+        int r = Mathf.FloorToInt((local.z + boardHeight * 0.5f) / cellSize);
+        if (c < 0 || c >= cols || r < 0 || r >= rows) return false;
+
+        square = new Square(c + 1, r + 1);
+        return true;
+    }
+
+    /// <summary>
+    /// Called by anything that carries the piece itself (the wand). Remembers the upright
+    /// rotation the landing restores - without it SmoothMove would end on a zero quaternion.
+    /// </summary>
+    public void BeginExternalMove()
+    {
+        oldRotation = transform.rotation;
+    }
+
     public void MoveToSquareInstant(Square targetSquare)
+    {
+        this.GetComponentInParent<GameManager>().MoveBroom();
+        SlideToSquare(targetSquare);
+    }
+
+    /// <summary>Glides to a square without touching the broom - for moves that did not happen.</summary>
+    public void SlideToSquare(Square targetSquare)
     {
         if (board == null)
         {
@@ -225,8 +287,6 @@ public class SnapToBoardOnRelease : MonoBehaviour
 
         float cx = originX + (c + 0.5f) * cellSize;
         float cz = originZ + (r + 0.5f) * cellSize;
-        
-        this.GetComponentInParent<GameManager>().MoveBroom();
 
         Vector3 worldTarget = board.TransformPoint(new Vector3(cx, 0f, cz)) + up * heightOffset;
 

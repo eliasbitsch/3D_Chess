@@ -91,6 +91,35 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Puts the logical game back to the opening position and re-syncs the board maps.
+    /// Purely logical - it moves nothing in the scene, so a caller can play whatever
+    /// animation it likes and call this when the pieces have arrived.
+    /// </summary>
+    public void ResetToStartPosition()
+    {
+        // Captured pieces are only deactivated, never destroyed, so they can come back.
+        // They have to be active again BEFORE Setup() runs: Setup() locates pieces with
+        // GameObject.Find, which skips inactive objects and would leave every captured
+        // piece out of the board map - present in the scene but unknown to the game.
+        foreach (ChessPiece piece in FindObjectsOfType<ChessPiece>(true))
+        {
+            piece.gameObject.SetActive(true);
+            piece.logicalSquare = new Square(piece.startFile, piece.startRank);
+        }
+
+        chessGame = new Game();
+        squareToPiece.Clear();
+        pieceToSquare.Clear();
+        squareToPieceName.Clear();
+        InitSquareToPieceName();
+        Setup();
+
+        HideLegalMoves();
+        ShowGameState();
+        SwitchSide();
+    }
+
     public void OnPieceMoved(ChessPiece piece, Square from, Square to)
     {
         squareToPiece.Remove(from);
@@ -127,6 +156,34 @@ public class GameManager : MonoBehaviour
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// A move made by carrying the piece (the wand). Same engine path as the voice move,
+    /// plus the turn and game-state updates the hand drop does - the voice path skips those.
+    /// On an illegal move the piece glides back to where it came from.
+    /// </summary>
+    public bool TryMoveCarried(ChessPiece piece, Square from, Square to)
+    {
+        var snap = piece.GetComponent<SnapToBoardOnRelease>();
+        bool success = from != to && piece.SetSquare(to, true);
+
+        if (snap != null)
+        {
+            if (success) snap.MoveToSquareInstant(to);
+            else snap.SlideToSquare(from);
+        }
+
+        if (!success && from != to && audio_manager != null) audio_manager.play_illegal_move();
+        else if (audio_manager != null) audio_manager.play_piece_drop();
+
+        HideLegalMoves();
+        if (success)
+        {
+            SwitchSide();
+            ShowGameState();
+        }
+        return success;
     }
 
     public void ShowLegalMoves(List<Square> legalMoves) {

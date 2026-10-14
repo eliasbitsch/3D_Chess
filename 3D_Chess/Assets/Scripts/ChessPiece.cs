@@ -65,6 +65,17 @@ public class ChessPiece : MonoBehaviour
         if (game != null)
         {
             Movement moveAttempt = new Movement(old, square);
+
+            // A PromotionMove throws when executed without a promotion piece, which would
+            // abort any pawn reaching the last rank. Auto-queen for now.
+            if (game.TryGetLegalMove(old, square, out Movement legalMove)
+                && legalMove is PromotionMove promotion
+                && promotion.PromotionPiece == null)
+            {
+                game.ConditionsTimeline.TryGetCurrent(out GameConditions conditions);
+                promotion.SetPromotionPiece(new Queen(conditions.SideToMove));
+            }
+
             bool move = game.TryExecuteMove(moveAttempt);
             if (!move)
             {

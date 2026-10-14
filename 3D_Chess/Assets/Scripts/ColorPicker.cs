@@ -41,6 +41,14 @@ public class ColorPicker : GUI_Interactions
     public Color huff_primary = new Color(1.0f, 0.9f, 0.4f);
     //public Color huff_secondary = new Color(0.0f, 0.0f, 0.0f);
 
+    [Header("Single player")]
+    [Tooltip("No human opponent: you pick your own house, the engine always plays the same one.")]
+    public bool singlePlayer = true;
+    [Tooltip("House of the computer opponent. 0 Gryffindor, 1 Slytherin, 2 Ravenclaw, 3 Hufflepuff.")]
+    public int opponentHouse = 1;      // Slytherin
+    [Tooltip("Where the opponent moves if YOU take its house, so both sides never share a colour.")]
+    public int opponentFallbackHouse = 0;   // Gryffindor
+
     public int selectedIndex = -1;
     public bool selectedSide = false;
 
@@ -49,6 +57,10 @@ public class ColorPicker : GUI_Interactions
 
     private List<ChessPiece> white_chess_pieces;
     private List<ChessPiece> black_chess_pieces;
+
+    /// <summary>A house picked on this headset: index (0 Gryffindor, 1 Slytherin, 2 Ravenclaw,
+    /// 3 Hufflepuff) and side (true = the side that moves first).</summary>
+    public static event System.Action<int, bool> HouseChosen;
 
     public void SelectHouseFirst(int index)
     {
@@ -110,6 +122,7 @@ public class ColorPicker : GUI_Interactions
 
         // TODO: Should have a visual difference for what is remote and what is local
         if (local) { 
+            HouseChosen?.Invoke(index, side);
             if (selectedIndex != -1)
                 toggle_interactive_button(selectedIndex, selectedSide, true);
 
@@ -137,6 +150,8 @@ public class ColorPicker : GUI_Interactions
             manager.BlackName = index_to_name(index);
         }
 
+        if (singlePlayer && local && side) SyncOpponentHouse(index);
+
         switch (index)
         {
             case 0:
@@ -156,6 +171,20 @@ public class ColorPicker : GUI_Interactions
                 break;
         }
     }
+    /// <summary>
+    /// Keeps the two sides on different colours. Pick Slytherin for yourself and the engine
+    /// moves to Gryffindor - otherwise both armies would be green and unreadable.
+    /// Guarded by `local` at the call site, so this never recurses.
+    /// </summary>
+    private void SyncOpponentHouse(int playerHouse)
+    {
+        int house = playerHouse == opponentHouse ? opponentFallbackHouse : opponentHouse;
+        if (house == playerHouse) return;          // paranoia: never match the player
+        if (house == otherIndex) return;           // already right, nothing to redraw
+
+        SelectHouse(house, false, false);
+    }
+
     private void ApplyTheme(Color primary, Material scarf_mat, bool side)
     {
         if (side) { 
@@ -202,6 +231,41 @@ public class ColorPicker : GUI_Interactions
             } else
             {
                 Debug.LogError("Unexpected chesspiece with name" + piece.name);
+            }
+        }
+
+        if (singlePlayer) SetUpSinglePlayer();
+    }
+
+    /// <summary>
+    /// One human, one engine: the opponent's house is fixed, so its row of buttons is
+    /// pointless. Hiding it leaves exactly one decision to make - your own colour.
+    /// </summary>
+    private void SetUpSinglePlayer()
+    {
+        // The engine plays black; give it its fixed house straight away.
+        SelectHouse(opponentHouse, false, false);
+
+        // Hide the opponent's row and slide ours into the middle. The centre is derived
+        // from where the two rows sat, not hard-coded: they were laid out symmetrically,
+        // so their midpoint IS the centre - and it still is if the panel gets moved later.
+        RectTransform mine = gryff_button_1 != null ? gryff_button_1.transform.parent as RectTransform : null;
+        RectTransform theirs = gryff_button_2 != null ? gryff_button_2.transform.parent as RectTransform : null;
+
+        if (mine != null && theirs != null)
+        {
+            float centreX = (mine.anchoredPosition.x + theirs.anchoredPosition.x) * 0.5f;
+            theirs.gameObject.SetActive(false);
+            mine.anchoredPosition = new Vector2(centreX, mine.anchoredPosition.y);
+            Debug.Log($"[ColorPicker] Single player: opponent row hidden, ours centred at x={centreX}.");
+        }
+        else
+        {
+            // Fallback if the buttons are not grouped as expected: hide them individually.
+            foreach (UnityEngine.UI.Button b in new[]
+                     { gryff_button_2, slyth_button_2, raven_button_2, huff_button_2 })
+            {
+                if (b != null) b.gameObject.SetActive(false);
             }
         }
     }

@@ -28,6 +28,9 @@ public class ChessBoard : MonoBehaviour
     // Raised once when board placement is finished
     public static event Action BoardPlaced;
 
+    // Raised when the house is confirmed and pieces become movable - the game proper begins.
+    public static event Action GameBegan;
+
     void set_handle_active(bool active)
     {
         handleA.SetActive(active);
@@ -52,13 +55,92 @@ public class ChessBoard : MonoBehaviour
         grabbableB = handleB.GetComponent<HandGrabInteractable>();
 
         original_scale = transform.localScale;
-        anchor_original_scale = anchorA.transform.localScale;
+        anchor_original_scale = handleA.transform.localScale;
         original_distance = (handleA.transform.position - handleB.transform.position).magnitude;
 
         set_handle_active(true);
         set_pieces_grabbable(false);
         PlaceChessBoard();
 
+        if (OVRManager.display != null)
+            OVRManager.display.RecenteredPose += OnRecentered;
+    }
+
+    void OnDestroy()
+    {
+        if (OVRManager.display != null)
+            OVRManager.display.RecenteredPose -= OnRecentered;
+    }
+
+    // ---- recenter -------------------------------------------------------------------
+    // Holding the Meta button means "put things in front of me". The handles carry spatial
+    // anchors, and an anchor that has lost its localisation (Guardian paused, new space,
+    // tracking loss) can report a pose metres away - the board ended up 10 m under the
+    // floor once. So a recenter drops the anchors and lays the board out afresh.
+
+    [Header("Recenter")]
+    [Tooltip("Gap between your feet and the near edge of the board, in metres.")]
+    public float recenterGap = 0.35f;
+    [Tooltip("Boards up to this width sit at table height; wider ones go on the floor.")]
+    public float tableBoardMaxWidth = 1.2f;
+    [Tooltip("How far below the eyes a table-sized board sits.")]
+    public float tableDropBelowEyes = 0.55f;
+
+    void OnRecentered()
+    {
+        StartCoroutine(BringIntoViewNextFrame());
+    }
+
+    System.Collections.IEnumerator BringIntoViewNextFrame()
+    {
+        yield return null;   // the head pose is only re-expressed one frame after the event
+        BringIntoView();
+    }
+
+    /// <summary>Lays the board out straight in front of the player, keeping its size.</summary>
+    public void BringIntoView()
+    {
+        Camera cam = Camera.main;
+        if (cam == null || handleA == null || handleB == null) return;
+        Transform head = cam.transform;
+
+        // An anchor rewrites its transform every frame; it has to go before we can move.
+        if (anchorA != null) Destroy(anchorA);
+        if (anchorB != null) Destroy(anchorB);
+        anchorA = null;
+        anchorB = null;
+
+        Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+        if (forward.sqrMagnitude < 0.01f) forward = Vector3.ProjectOnPlane(head.up, Vector3.up);
+        forward.Normalize();
+        Vector3 right = Vector3.Cross(Vector3.up, forward);
+
+        float width = (handleA.transform.position - handleB.transform.position).magnitude;
+        if (width < 0.05f) width = original_distance;
+
+        // Keep whichever side faced the player before: turn A->B as little as possible.
+        Vector3 ab = Vector3.ProjectOnPlane(handleB.transform.position - handleA.transform.position, Vector3.up);
+        if (Vector3.Dot(ab, right) < 0f) right = -right;
+
+        Vector3 center = head.position + forward * (recenterGap + width * 0.5f);
+        center.y = width <= tableBoardMaxWidth
+            ? head.position.y - tableDropBelowEyes
+            : FloorBelow(center, head.position.y - 1.6f);
+
+        handleA.transform.position = center - right * (width * 0.5f);
+        handleB.transform.position = center + right * (width * 0.5f);
+        PlaceChessBoard();
+        Debug.Log($"[ChessBoard] Recentered: board {width:F2} m wide at {center}.");
+    }
+
+    float FloorBelow(Vector3 point, float fallback)
+    {
+        MRUKRoom room = MRUK.Instance != null ? MRUK.Instance.GetCurrentRoom() : null;
+        if (room != null && room.Raycast(new Ray(point + Vector3.up * 2f, Vector3.down), 10f,
+                                         out RaycastHit hit, out MRUKAnchor _)
+            && Vector3.Dot(hit.normal, Vector3.up) > 0.7f)
+            return hit.point.y;
+        return fallback;
     }
 
     // Update is called once per frame
@@ -163,19 +245,28 @@ public class ChessBoard : MonoBehaviour
         //try rotate 90 degrees on Y to match chessboard orientation
         Quaternion rotation2 = rotation * Quaternion.Euler(0, 90, 0);
         transform.SetPositionAndRotation(center, rotation2);
-        anchorA.transform.rotation = rotation;
-        anchorB.transform.rotation = Quaternion.LookRotation((a - b).normalized, Vector3.up); ;
+        // The anchors live on the handles, so the handle transforms are the ones to turn -
+        // going through the handle keeps this working once the anchor component is gone.
+        handleA.transform.rotation = rotation;
+        handleB.transform.rotation = Quaternion.LookRotation((a - b).normalized, Vector3.up);
 
         transform.localScale = original_scale / original_distance * (handleA.transform.position - handleB.transform.position).magnitude;
-        anchorA.transform.localScale = anchor_original_scale / original_distance * (handleA.transform.position - handleB.transform.position).magnitude;
-        anchorB.transform.localScale = anchor_original_scale / original_distance * (handleA.transform.position - handleB.transform.position).magnitude;
+        handleA.transform.localScale = anchor_original_scale / original_distance * (handleA.transform.position - handleB.transform.position).magnitude;
+        handleB.transform.localScale = anchor_original_scale / original_distance * (handleA.transform.position - handleB.transform.position).magnitude;
     }
+
+    [Tooltip("Keep the grab handles usable after placing, so the board can be moved " +
+             "and resized during the game instead of only once at the start.")]
+    public bool keepHandlesAfterPlacing = true;
 
     public void finish_placement()
     {
-        anchorA.gameObject.SetActive(false);
-        anchorB.gameObject.SetActive(false);
-        update_chessboard_pos = false;
+        if (!keepHandlesAfterPlacing)
+        {
+            handleA.SetActive(false);
+            handleB.SetActive(false);
+            update_chessboard_pos = false;
+        }
         Debug.Log("[ChessBoard] Board placement finished.");
         BoardPlaced?.Invoke();
 
@@ -184,5 +275,6 @@ public class ChessBoard : MonoBehaviour
     public void begin_game()
     {
         set_pieces_grabbable(true);
+        GameBegan?.Invoke();
     }
 }

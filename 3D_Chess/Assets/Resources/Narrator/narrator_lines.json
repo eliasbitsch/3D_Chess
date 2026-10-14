@@ -1,0 +1,14 @@
+{
+  "01_welcome": "Ah, there you are. Welcome to Wizard's Chess. Do come in, the pieces have been expecting you, and they are, I must warn you, rather opinionated. To begin, simply touch the Start button with the tip of your wand.",
+  "02_talk": "To command your pieces, simply hold the A button and tell them where to go. Knight to F3, for instance. Do speak clearly. They are very brave, but a little hard of hearing.",
+  "03_wand": "Or, if you prefer a more personal touch, point your wand at a piece, hold the trigger, and guide it to its new square. No incantation required. Pointing, after all, is the oldest magic there is.",
+  "04_reset": "And should the game ever look truly hopeless, and it happens to the very best of us, hold the B button and give your wand a good swish. Wingardium Leviosa! Every piece floats home, and nobody need ever know.",
+  "05_goodbye": "Now then. Good luck. And do try not to lose your queen before tea.",
+  "06_place_board": "First, the board. Take hold of the two golden handles and pull them apart to make it as large as you like. Life-sized, if you are feeling brave. When it sits where you want it, tap the button.",
+  "07_choose_house": "Now, choose your house. Choose wisely, though I am told the hat is far more opinionated about these things than I am. The player on the left moves first.",
+  "10_reset_quip": "A fresh start. Very wise. I do it myself on most Tuesdays.",
+  "20_gryffindor": "Ah, Gryffindor! The brave ones. Daring, bold, and only occasionally reckless. Do keep an eye on your queen, she will want to charge in first.",
+  "21_slytherin": "Slytherin. Cunning and ambitious, a rather fine combination for chess, I must say. Do try to win fairly. Mostly.",
+  "22_ravenclaw": "Ravenclaw! Wit beyond measure. I suspect you have already planned your next twelve moves, and possibly mine as well.",
+  "23_hufflepuff": "Hufflepuff! Loyal, patient, and thoroughly underestimated. Which, on a chessboard, is a most dangerous thing to be."
+}

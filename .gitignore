@@ -1,0 +1,8 @@
+# Unity once opened at the repo root by mistake - the real project is 3D_Chess/
+/Library/
+/Logs/
+/Packages/
+/ProjectSettings/
+/UserSettings/
+__pycache__/
+/task.md
