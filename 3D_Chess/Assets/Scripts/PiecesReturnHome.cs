@@ -506,7 +506,7 @@ public class PiecesReturnHome : MonoBehaviour
             if (f.body != null)
             {
                 f.wasKinematic = f.body.isKinematic;
-                f.body.velocity = Vector3.zero;
+                f.body.linearVelocity = Vector3.zero;
                 f.body.angularVelocity = Vector3.zero;
                 f.body.isKinematic = true;
             }
@@ -522,7 +522,7 @@ public class PiecesReturnHome : MonoBehaviour
         {
             if (f.body != null)
             {
-                f.body.velocity = Vector3.zero;
+                f.body.linearVelocity = Vector3.zero;
                 f.body.angularVelocity = Vector3.zero;
                 f.body.isKinematic = f.wasKinematic;
             }

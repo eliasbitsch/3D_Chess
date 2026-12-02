@@ -255,7 +255,7 @@ public class WandMove : MonoBehaviour
         if (_body != null)
         {
             _body.isKinematic = _wasKinematic;
-            _body.velocity = Vector3.zero;
+            _body.linearVelocity = Vector3.zero;
             _body.angularVelocity = Vector3.zero;
         }
         if (wandGlow != null)

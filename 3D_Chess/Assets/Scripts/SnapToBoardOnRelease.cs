@@ -188,7 +188,7 @@ public class SnapToBoardOnRelease : MonoBehaviour
 
         Vector3 worldTarget = board.TransformPoint(new Vector3(cx, 0f, cz)) + up * heightOffset;
 
-        rb.velocity = Vector3.zero;
+        rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
 
         if (!smoothSnap)
@@ -290,7 +290,7 @@ public class SnapToBoardOnRelease : MonoBehaviour
 
         Vector3 worldTarget = board.TransformPoint(new Vector3(cx, 0f, cz)) + up * heightOffset;
 
-        rb.velocity = Vector3.zero;
+        rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
 
         if (!smoothSnap)
