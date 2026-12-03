@@ -14,7 +14,7 @@ set -euo pipefail
 
 PORT=8001          # Whisper server
 PROXY_PORT=8011    # voice-proxy.py, what the headset actually talks to
-PYTHON="C:\Program Files\Python312\python.exe"
+PYTHON="$(cygpath -w "$(command -v python)")"   # uv-managed default Python; voice-proxy.py needs only the stdlib
 step() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 
 # --- server ---------------------------------------------------------------
