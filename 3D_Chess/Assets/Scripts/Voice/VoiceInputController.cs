@@ -60,6 +60,14 @@ public class VoiceInputController : MonoBehaviour
             return false;
         }
 
+        // GameManager.TryMoveByVoice only executes and places the move. Every other move
+        // path (hand drop, wand, engine, network) then flips the turn display and announces
+        // check/mate; without this a voice move left the turn marker on the wrong side and
+        // a checkmate by voice went unannounced.
+        gameManager.HideLegalMoves();
+        gameManager.SwitchSide();
+        gameManager.ShowGameState();
+
         Log($"[Voice] \"{transcript}\" -> {best.San()} (conf {confidence:0.00})");
         if (popup != null) popup.SetText($"{best.Describe()}\n<size=55%>{best.San()}");
         return true;
