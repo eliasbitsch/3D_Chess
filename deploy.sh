@@ -10,11 +10,10 @@
 
 set -euo pipefail
 
-UNITY="/c/Program Files/Unity/Hub/Editor/2022.3.62f1/Editor/Unity.exe"
+UNITY="/c/Program Files/Unity/Hub/Editor/6000.3.27f2/Editor/Unity.exe"
 PROJECT="C:/git/3D_Chess/3D_Chess"
 APK="c:/git/3D_Chess/3D_Chess/Builds/WizardsChess.apk"
 PKG="com.MixedRealityETHZ.Chess_3d"
-ACTIVITY="$PKG/com.unity3d.player.UnityPlayerActivity"
 BUILD_LOG="c:/git/3D_Chess/3D_Chess/Builds/lastbuild.log"
 
 do_build=1
@@ -73,7 +72,7 @@ if [ "$do_build" -eq 1 ]; then
   started=$SECONDS
 
   set +e
-  "$UNITY" -batchmode -nographics \
+  "$UNITY" -batchmode -nographics -buildTarget Android \
            -projectPath "$PROJECT" \
            -executeMethod QuestBuild.BuildAPK \
            -logFile "$BUILD_LOG"
@@ -122,6 +121,9 @@ fi
 
 # --- launch ---------------------------------------------------------------
 step "Launching"
+# Ask the package for its launcher activity instead of hard-coding it: Unity 6 switched
+# from UnityPlayerActivity to UnityPlayerGameActivity.
+ACTIVITY=$($ADB shell cmd package resolve-activity --brief "$PKG" | tr -d '\r' | tail -1)
 $ADB shell am start -n "$ACTIVITY" >/dev/null
 sleep 3
 if pid=$($ADB shell pidof "$PKG" 2>/dev/null) && [ -n "$pid" ]; then

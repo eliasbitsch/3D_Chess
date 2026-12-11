@@ -8,9 +8,16 @@ so this proxy cleans the transcript before it reaches the headset:
   - output that is still loop-like or far longer than any chess command is
     replaced by an empty text, which the app silently ignores
 
-    python voice-proxy.py [--listen 8011] [--upstream http://127.0.0.1:8001]
+    python voice-proxy.py [--listen 8011] [--upstream http://127.0.0.1:8006] [--local-only]
 
-The headset reaches it through 'adb reverse tcp:8001 tcp:8011'.
+The headset reaches it in one of two ways, and tries them in this order:
+
+  1. 'adb reverse tcp:8001 tcp:8011' (USB or wireless adb) - needs no firewall rule.
+  2. Over the WLAN. The proxy broadcasts a beacon "WIZCHESS-VOICE 1 <port>" to UDP
+     BEACON_PORT once a second from every LAN address of this machine; the headset takes
+     the sender address of the beacon, so a new DHCP address is found within a second.
+     Outgoing broadcasts pass the firewall; the inbound TCP port needs the one-time rule
+     from tools/allow-voice-firewall.ps1.
 """
 
 import argparse
@@ -20,7 +27,13 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import ipaddress
+import socket
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BEACON_PORT = 8012
+BEACON_EVERY_SEC = 1.0
 
 # Longest real commands are around eight words ("move the knight from g1 to f3").
 MAX_WORDS = 12
@@ -102,6 +115,12 @@ class Proxy(BaseHTTPRequestHandler):
         except Exception as error:  # upstream down
             status, payload, content_type = 502, json.dumps({"error": str(error)}).encode(), "application/json"
 
+        # whisper.cpp's server has no /v1/models; the headset uses that path to check that
+        # the laptop is there, so answer it here as long as the upstream itself is alive.
+        if method == "GET" and self.path.startswith("/v1/models") and status == 404:
+            status, content_type = 200, "application/json"
+            payload = json.dumps({"object": "list", "data": [{"id": "whisper", "object": "model"}]}).encode()
+
         if method == "POST" and "transcriptions" in self.path and status == 200:
             payload = self._filter(payload)
 
@@ -135,17 +154,62 @@ class Proxy(BaseHTTPRequestHandler):
         pass
 
 
+def lan_addresses():
+    """IPv4 addresses a headset on the same WLAN could reach. Loopback, link-local
+    (169.254, unconfigured adapters), CGNAT (100.64/10, Tailscale) and the Hyper-V/WSL
+    switch (172.16/12) are left out: a beacon from those would never arrive anyway."""
+    try:
+        candidates = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        return []
+    out = []
+    for a in candidates:
+        ip = ipaddress.ip_address(a)
+        if ip.is_loopback or ip.is_link_local:
+            continue
+        if ip in ipaddress.ip_network("100.64.0.0/10") or ip in ipaddress.ip_network("172.16.0.0/12"):
+            continue
+        out.append(a)
+    return out
+
+
+def beacon(port):
+    """Announces the proxy on every LAN address, re-reading the addresses each round so
+    a DHCP change or a switch of WLAN is picked up without a restart."""
+    message = f"WIZCHESS-VOICE 1 {port}".encode()
+    announced = None
+    while True:
+        addresses = lan_addresses()
+        if addresses != announced:
+            log(f"beacon on {', '.join(addresses) or 'no LAN address'} -> udp/{BEACON_PORT}")
+            announced = addresses
+        for a in addresses:
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                    s.bind((a, 0))  # picks the interface the broadcast leaves on
+                    s.sendto(message, ("255.255.255.255", BEACON_PORT))
+            except OSError:
+                pass  # address vanished between lookup and send; next round fixes it
+        time.sleep(BEACON_EVERY_SEC)
+
+
 def main():
     global LOG_PATH
     parser = argparse.ArgumentParser()
     parser.add_argument("--listen", type=int, default=8011)
-    parser.add_argument("--upstream", default="http://127.0.0.1:8001")
+    parser.add_argument("--upstream", default="http://127.0.0.1:8006")
     parser.add_argument("--log")
+    parser.add_argument("--local-only", action="store_true",
+                        help="listen on 127.0.0.1 only (adb tunnel), no LAN access, no beacon")
     args = parser.parse_args()
     Proxy.upstream = args.upstream.rstrip("/")
     LOG_PATH = args.log
-    server = ThreadingHTTPServer(("127.0.0.1", args.listen), Proxy)
-    log(f"voice-proxy on 127.0.0.1:{args.listen} -> {Proxy.upstream}")
+    host = "127.0.0.1" if args.local_only else "0.0.0.0"
+    server = ThreadingHTTPServer((host, args.listen), Proxy)
+    log(f"voice-proxy on {host}:{args.listen} -> {Proxy.upstream}")
+    if not args.local_only:
+        threading.Thread(target=beacon, args=(args.listen,), daemon=True).start()
     server.serve_forever()
 
 

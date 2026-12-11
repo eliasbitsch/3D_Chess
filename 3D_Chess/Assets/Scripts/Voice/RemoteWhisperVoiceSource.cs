@@ -10,18 +10,25 @@ using UnityEngine.Networking;
 using Whisper;
 using Whisper.Native;
 using Whisper.Utils;
+using WizardChess.Voice;
 
 // The "ears": records one utterance (push-to-talk on A), transcribes it and hands the
 // text to VoiceInputController.
 //
-// ON DEVICE (default since 2026-10-14). whisper.cpp runs on the headset itself. Measured on
+// WHICH EARS (since 2026-12-11): backend = Auto uses the laptop's Whisper (large-v3 on the
+// GPU) whenever it can be found, and the headset's own whisper.cpp otherwise. The laptop
+// is found without a configured IP by VoiceServerFinder: adb tunnel first, then the UDP
+// beacon of voice-proxy.py, then the last address that worked. A failed request looks
+// again and, if the laptop is gone, transcribes the same clip on the headset.
+//
+// ON DEVICE. whisper.cpp runs on the headset itself. Measured on
 // a Quest 3 inside the running game: base.en-q8_0 with audio_ctx scaled to the clip and
 // 3 threads transcribes a chess command in ~0.5 s, frame rate untouched. The settings that
 // make it fast are not optional - the full 30 s window takes 5-9 s, fp16 is 2.7x slower,
 // tiny.en with a short window loops into nonsense, and 4 threads take 9-12 s because the
 // app only gets 3 cores. See tools/whisper-bench/ for the raw numbers.
 //
-// PC (onDevice = false) - the older path, kept as a fallback:
+// LAPTOP:
 // Wire protocol (OpenAI-compatible, as served by the ai-stack's "stt" service):
 //   POST http://<host>:8001/v1/audio/transcriptions
 //   multipart/form-data: file = 16 kHz mono 16-bit WAV, model, language, prompt
@@ -32,9 +39,16 @@ using Whisper.Utils;
 [RequireComponent(typeof(MicrophoneRecord))]
 public class RemoteWhisperVoiceSource : MonoBehaviour
 {
+    public enum Backend { Auto, LaptopOnly, OnDeviceOnly }
+
+    [Tooltip("Auto: laptop Whisper when it can be found, headset Whisper otherwise.")]
+    [SerializeField] private Backend backend = Backend.Auto;
+    [Tooltip("At startup, how long to wait for the laptop's beacon before settling for the headset.")]
+    [SerializeField] private float beaconWaitSec = 3f;
+    [Tooltip("While on the headset's Whisper, how often to look for the laptop again.")]
+    [SerializeField] private float recheckSec = 10f;
+
     [Header("On device")]
-    [Tooltip("Transcribe on the headset. Off = send the audio to the PC server below.")]
-    [SerializeField] private bool onDevice = true;
     [Tooltip("Model under StreamingAssets. q8_0 is 2.7x faster than fp16 on the Quest.")]
     [SerializeField] private string modelFile = "Whisper/ggml-base.en-q8_0.bin";
     [Tooltip("The Quest 3 gives apps 3 cores. 4 threads measured 20x slower, not faster.")]
@@ -44,10 +58,8 @@ public class RemoteWhisperVoiceSource : MonoBehaviour
     [SerializeField] private float trimBelowPeakDb = 30f;
 
     [Header("Server")]
-    [Tooltip("Address of the Whisper server as seen from the headset. 127.0.0.1 goes through " +
-             "'adb reverse tcp:8001 tcp:8001' (USB or wireless adb), which survives laptop " +
-             "firewalls and DHCP changes. Use a LAN IP only if the laptop accepts inbound 8001.")]
-    [SerializeField] private string serverHost = "127.0.0.1";   // via adb reverse, siehe Tooltip
+    [Tooltip("Port of the adb tunnel on the headset ('adb reverse tcp:8001 tcp:8011'). " +
+             "The WLAN address and port come from the laptop's beacon.")]
     [SerializeField] private int serverPort = 8001;
     [TextArea]
     [Tooltip("Erkennungshilfe. Schiebt Whisper in Richtung Schachvokabular - " +
@@ -137,7 +149,16 @@ public class RemoteWhisperVoiceSource : MonoBehaviour
     /// </summary>
     public float MicLevel => _level;
 
-    public string ServerUrl => $"http://{serverHost}:{serverPort}{endpointPath}";
+    public string ServerUrl => $"{_serverBase}{endpointPath}";
+
+    /// <summary>Base URL of the laptop's Whisper, or null while the headset's own is used.</summary>
+    public string ServerBase => _serverBase;
+
+    private VoiceServerFinder _finder;
+    private string _serverBase;
+    private bool _resolving;
+    private bool _loadingModel;
+    private float _nextCheckAt;
 
     /// <summary>True while the mic is capturing an utterance.</summary>
     public bool IsListening => microphoneRecord != null && microphoneRecord.IsRecording;
@@ -184,18 +205,66 @@ public class RemoteWhisperVoiceSource : MonoBehaviour
         microphoneRecord.OnChunkReady += OnChunkReady;
 
         if (debugLog)
-            Debug.Log($"[RemoteWhisper] {(pushToTalk ? $"Push-to-talk ({talkButton})" : "Hands-free")} " +
-                      (onDevice ? $"on device ({modelFile})" : $"via {ServerUrl}"));
+            Debug.Log($"[RemoteWhisper] {(pushToTalk ? $"Push-to-talk ({talkButton})" : "Hands-free")}, backend {backend}");
 
         if (!pushToTalk && autoStart) StartListening();
 
-        if (onDevice) _ = LoadModel();
-        else if (warmUpOnStart) StartCoroutine(WarmUp());
+        if (backend == Backend.OnDeviceOnly) _ = LoadModel();
+        else
+        {
+            _finder = new VoiceServerFinder(serverPort);
+            _finder.Start();
+            StartCoroutine(ResolveServer(beaconWaitSec));
+        }
     }
+
+    /// <summary>
+    /// Looks for the laptop. Found: use it (and warm it up if it is new). Not found: in Auto
+    /// mode the headset's own model is loaded, and the search repeats every recheckSec.
+    /// </summary>
+    private IEnumerator ResolveServer(float waitForBeaconSec)
+    {
+        _resolving = true;
+        string found = null, how = null;
+        yield return _finder.Resolve(waitForBeaconSec, (url, via) => { found = url; how = via; });
+        _resolving = false;
+        _nextCheckAt = Time.realtimeSinceStartup + recheckSec;
+
+        if (found != null)
+        {
+            bool changed = found != _serverBase;
+            _serverBase = found;
+            if (changed)
+            {
+                Debug.Log($"[Voice] Laptop Whisper via {how}: {found}");
+                if (warmUpOnStart) StartCoroutine(WarmUp());
+            }
+            yield break;
+        }
+
+        if (_serverBase != null || !_loggedNoLaptop)
+        {
+            Debug.Log(backend == Backend.Auto
+                ? "[Voice] No laptop Whisper found - using the headset's own."
+                : "[Voice] No laptop Whisper found - voice moves wait for it.");
+            _loggedNoLaptop = true;
+        }
+        _serverBase = null;
+        if (backend == Backend.Auto && _whisper == null && !_loadingModel) _ = LoadModel();
+    }
+
+    private bool _loggedNoLaptop;
 
     private WhisperWrapper _whisper;
 
     private async Task LoadModel()
+    {
+        _loadingModel = true;
+        try { await LoadModelCore(); }
+        finally { _loadingModel = false; }
+    }
+
+    private async Task LoadModelCore()
     {
         // StreamingAssets sits inside the APK on Android; FileUtils reads it via UnityWebRequest.
         string path = Path.Combine(Application.streamingAssetsPath, modelFile);
@@ -359,6 +428,17 @@ public class RemoteWhisperVoiceSource : MonoBehaviour
 
         if (!pushToTalk) return;
 
+        // Off the laptop: look for it again now and then (tunnel set up, laptop woke up,
+        // new WLAN). On the laptop over WLAN: follow its beacon if its address changes.
+        if (_finder != null && !_resolving && !_transcribing && !IsListening)
+        {
+            if (_serverBase == null && Time.realtimeSinceStartup >= _nextCheckAt)
+                StartCoroutine(ResolveServer(0f));
+            else if (_serverBase != null && _serverBase != _finder.TunnelBase &&
+                     _finder.TryGetBeacon(3f, out string beacon) && beacon != _serverBase)
+                StartCoroutine(ResolveServer(0f));
+        }
+
         if (OVRInput.GetDown(talkButton, talkController)) StartListening();
         else if (OVRInput.GetUp(talkButton, talkController)) StopListening();
 
@@ -476,19 +556,12 @@ public class RemoteWhisperVoiceSource : MonoBehaviour
             return;
         }
 
-        if (onDevice)
-        {
-            if (_whisper == null)
-            {
-                if (debugLog) Debug.Log("[Whisper] Model still loading - utterance dropped.");
-                return;
-            }
-            StartCoroutine(TranscribeOnDevice(chunk));
-        }
-        else StartCoroutine(Transcribe(chunk));
+        if (_serverBase != null) StartCoroutine(Transcribe(chunk));
+        else if (_whisper != null) StartCoroutine(TranscribeOnDevice(chunk));
+        else if (debugLog) Debug.Log("[Voice] No recogniser ready yet (laptop not found, headset model loading) - utterance dropped.");
     }
 
-    private IEnumerator Transcribe(AudioChunk chunk)
+    private IEnumerator Transcribe(AudioChunk chunk, bool isRetry = false)
     {
         _transcribing = true;
 
@@ -526,7 +599,24 @@ public class RemoteWhisperVoiceSource : MonoBehaviour
             if (request.result != UnityWebRequest.Result.Success)
             {
                 Debug.LogWarning($"[RemoteWhisper] {ServerUrl} failed: {request.error}");
+                // The laptop moved, slept or lost its tunnel. Look again and do not lose
+                // the move: retry once on the new address, else hear it on the headset.
+                _serverBase = null;
+                yield return ResolveServer(1.5f);
                 _transcribing = false;
+                if (_serverBase != null && !isRetry)
+                {
+                    yield return Transcribe(chunk, true);
+                    yield break;
+                }
+                if (_serverBase != null) _serverBase = null; // answers /v1/models but not transcriptions
+                if (backend == Backend.Auto)
+                {
+                    if (_whisper == null && !_loadingModel) _ = LoadModel();
+                    float until = Time.realtimeSinceStartup + 20f;
+                    while (_whisper == null && Time.realtimeSinceStartup < until) yield return null;
+                    if (_whisper != null) yield return TranscribeOnDevice(chunk);
+                }
                 yield break;
             }
 
@@ -684,6 +774,7 @@ public class RemoteWhisperVoiceSource : MonoBehaviour
 
     private void OnDestroy()
     {
+        _finder?.Dispose();
         if (microphoneRecord != null)
         {
             microphoneRecord.OnRecordStop -= OnRecordStop;
