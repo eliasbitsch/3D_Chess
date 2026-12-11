@@ -33,6 +33,12 @@ public class ChessAIController : MonoBehaviour
     private volatile bool resultReady;
     private float earliestMoveTime;
     private int lastSearchedPly = int.MinValue;
+    private Game lastSearchedGame;
+    // Position the running/finished search belongs to. A reset (hold B) swaps in a new
+    // Game and a hand move can change the ply while the worker thinks; a result for any
+    // other position must be thrown away, not played.
+    private Game searchGame;
+    private int searchPly;
 
     private void Awake()
     {
@@ -53,9 +59,21 @@ public class ChessAIController : MonoBehaviour
         // Wait for the house selection to be confirmed, same gate the board uses to become grabbable.
         if (multiplayer != null && !(multiplayer.has_confirmed_selection && multiplayer.other_confirmed_selection)) return;
 
+        Game game = gameManager.chessGame;
+        int ply = game.HalfMoveTimeline.HeadIndex;
+
         if (TryTakeResult(out Movement move))
         {
-            if (Time.time >= earliestMoveTime) ApplyMove(move);
+            if (Time.time < earliestMoveTime) return;
+            if (searchGame == game && searchPly == ply && gameManager.SideToMove() == engineSide)
+            {
+                ApplyMove(move);
+            }
+            else
+            {
+                Debug.Log("[ChessAI] Position changed while thinking (reset or hand move) - result dropped.");
+                lastSearchedGame = null;   // allow a fresh search of the current position
+            }
             return;
         }
 
@@ -63,18 +81,22 @@ public class ChessAIController : MonoBehaviour
         if (gameManager.SideToMove() != engineSide) return;
 
         // Search each position exactly once. Without this the engine would restart the
-        // search every frame once the game is over and no move comes back.
-        int ply = gameManager.chessGame.HalfMoveTimeline.HeadIndex;
-        if (ply == lastSearchedPly) return;
+        // search every frame once the game is over and no move comes back. The Game is part
+        // of the key: after a reset the ply numbers start over and would otherwise collide.
+        if (game == lastSearchedGame && ply == lastSearchedPly) return;
+        lastSearchedGame = game;
         lastSearchedPly = ply;
 
-        StartSearch();
+        StartSearch(game, ply);
     }
 
-    private void StartSearch()
+    private void StartSearch(Game game, int ply)
     {
-        if (!gameManager.chessGame.BoardTimeline.TryGetCurrent(out Board board)) return;
-        if (!gameManager.chessGame.ConditionsTimeline.TryGetCurrent(out GameConditions conditions)) return;
+        if (!game.BoardTimeline.TryGetCurrent(out Board board)) return;
+        if (!game.ConditionsTimeline.TryGetCurrent(out GameConditions conditions)) return;
+
+        searchGame = game;
+        searchPly = ply;
 
         // Deep copy so the worker thread never touches state the main thread may mutate.
         Board boardCopy = new Board(board);
