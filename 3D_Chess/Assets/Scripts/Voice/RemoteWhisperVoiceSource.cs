@@ -664,6 +664,16 @@ public class RemoteWhisperVoiceSource : MonoBehaviour
             if (c == '\\' && i + 1 < body.Length)
             {
                 char escaped = body[++i];
+                // voice-proxy.py (Python json.dumps) escapes every non-ASCII character as
+                // \uXXXX - "knight’s" arrived as "knightu2019s" before this was decoded.
+                if (escaped == 'u' && i + 4 < body.Length &&
+                    int.TryParse(body.Substring(i + 1, 4), System.Globalization.NumberStyles.HexNumber,
+                                 System.Globalization.CultureInfo.InvariantCulture, out int code))
+                {
+                    result.Append((char)code);
+                    i += 4;
+                    continue;
+                }
                 result.Append(escaped switch
                 {
                     'n' => '\n',
