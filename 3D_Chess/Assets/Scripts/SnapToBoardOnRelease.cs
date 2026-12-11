@@ -33,6 +33,10 @@ public class SnapToBoardOnRelease : MonoBehaviour
 
     private Square currSquare;
     private Quaternion oldRotation;
+    // True while oldRotation holds the upright pose captured at a grab or wand pick-up.
+    // Moves without one (engine, voice) capture the current pose instead, which stays
+    // right even after the board was turned or recentered.
+    private bool rotationCaptured;
 
     void Awake()
     {
@@ -41,7 +45,12 @@ public class SnapToBoardOnRelease : MonoBehaviour
         handGrabInteractable = GetComponent<HandGrabInteractable>();
         chessPiece = GetComponent<ChessPiece>();
         audioManager = FindObjectOfType<AudioManager>();
-        
+
+        // SlideToSquare/SmoothMove restore oldRotation on landing. It was only set on a hand
+        // grab, so a piece the engine or a voice command moved before anyone touched it
+        // landed on default(Quaternion) = (0,0,0,0), an invalid rotation.
+        oldRotation = transform.rotation;
+
         int file = chessPiece.startFile;
         int rank = chessPiece.startRank;
         currSquare = new Square(file, rank);
@@ -90,6 +99,7 @@ public class SnapToBoardOnRelease : MonoBehaviour
             Debug.Log($"Legal moves for piece at {currSquare}: {string.Join(", ", legalMoves)}");
             this.GetComponentInParent<GameManager>().ShowLegalMoves(legalMoves);
             oldRotation = gameObject.transform.rotation;
+            rotationCaptured = true;
             wasGrabbed = true;
         }
         else if (wasGrabbed && !grabbedNow)
@@ -188,6 +198,9 @@ public class SnapToBoardOnRelease : MonoBehaviour
 
         Vector3 worldTarget = board.TransformPoint(new Vector3(cx, 0f, cz)) + up * heightOffset;
 
+        if (!rotationCaptured) oldRotation = transform.rotation;
+        rotationCaptured = false;
+
         rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
 
@@ -260,6 +273,7 @@ public class SnapToBoardOnRelease : MonoBehaviour
     public void BeginExternalMove()
     {
         oldRotation = transform.rotation;
+        rotationCaptured = true;
     }
 
     public void MoveToSquareInstant(Square targetSquare)
@@ -289,6 +303,9 @@ public class SnapToBoardOnRelease : MonoBehaviour
         float cz = originZ + (r + 0.5f) * cellSize;
 
         Vector3 worldTarget = board.TransformPoint(new Vector3(cx, 0f, cz)) + up * heightOffset;
+
+        if (!rotationCaptured) oldRotation = transform.rotation;
+        rotationCaptured = false;
 
         rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
