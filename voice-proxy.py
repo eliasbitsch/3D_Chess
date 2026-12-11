@@ -22,6 +22,7 @@ The headset reaches it in one of two ways, and tries them in this order:
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -91,8 +92,13 @@ def log(line):
     stamp = time.strftime("%H:%M:%S")
     print(f"{stamp} {line}", flush=True)
     if LOG_PATH:
-        with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(f"{stamp} {line}\n")
+        # A log file that cannot be written must not take the proxy (or the beacon thread)
+        # down: start-voice.sh points it into 3D_Chess/Builds, which only exists after a build.
+        try:
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(f"{stamp} {line}\n")
+        except OSError as error:
+            print(f"{stamp} (log file {LOG_PATH} not writable: {error})", flush=True)
 
 
 class Proxy(BaseHTTPRequestHandler):
@@ -205,6 +211,8 @@ def main():
     args = parser.parse_args()
     Proxy.upstream = args.upstream.rstrip("/")
     LOG_PATH = args.log
+    if LOG_PATH:
+        os.makedirs(os.path.dirname(os.path.abspath(LOG_PATH)), exist_ok=True)
     host = "127.0.0.1" if args.local_only else "0.0.0.0"
     server = ThreadingHTTPServer((host, args.listen), Proxy)
     log(f"voice-proxy on {host}:{args.listen} -> {Proxy.upstream}")
