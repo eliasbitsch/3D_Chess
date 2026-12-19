@@ -19,6 +19,10 @@ Whisper, sound in intro and game). Five later commits on the branch are not devi
   `Assets/Scripts/AssemblyInfo.cs`): transcript \uXXXX decoding, voice matcher on spoken moves and noise,
   engine result only for its own position (`ChessAIController.ResultStillValid`, pulled out of Update).
   `uq test chess3d -Platform EditMode`: tests=10 passed=10.
+- APK built headless from this branch (c4600fe) on 2026-12-19 03:57: `3D_Chess/Builds/WizardsChess.apk`
+  (BUILD_SUCCESS, 257 MB). Install without rebuilding: `./deploy.sh --no-build` (headset on first).
+- Older items checked in MainScene: the legacy VoiceMoveInterpreter (doubled "Say your move") and the
+  DebugAxisGizmo on the wand are both disabled (m_Enabled: 0); confirm on the headset, then strike them.
 - So the Quest check of the five commits only needs: one voice move with an apostrophe word, an engine
   move of an untouched piece lands upright, reset (hold B) while the engine thinks, then merge.
 
