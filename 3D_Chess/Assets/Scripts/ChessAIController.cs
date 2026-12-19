@@ -65,7 +65,7 @@ public class ChessAIController : MonoBehaviour
         if (TryTakeResult(out Movement move))
         {
             if (Time.time < earliestMoveTime) return;
-            if (searchGame == game && searchPly == ply && gameManager.SideToMove() == engineSide)
+            if (ResultStillValid(searchGame, searchPly, game, ply, gameManager.SideToMove() == engineSide))
             {
                 ApplyMove(move);
             }
@@ -89,6 +89,11 @@ public class ChessAIController : MonoBehaviour
 
         StartSearch(game, ply);
     }
+
+    /// <summary>A finished search may be played only on the position it was started for: same Game
+    /// (a reset swaps it), same ply (a hand move changes it), and still the engine's turn.</summary>
+    internal static bool ResultStillValid(Game searchGame, int searchPly, Game game, int ply, bool enginesTurn) =>
+        searchGame != null && ReferenceEquals(searchGame, game) && searchPly == ply && enginesTurn;
 
     private void StartSearch(Game game, int ply)
     {
