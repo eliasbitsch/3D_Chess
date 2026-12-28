@@ -22,6 +22,8 @@ This project presents a Harry Potter inspired chess application in Mixed Reality
 - Press Build and Run
 - After the Unity Editor has completed building, you should be able to see a new app on your VR headset with the Unity icon
 
+Voice input runs on Whisper and needs no token. For the old Wit.ai input see [docs/local-secrets.md](docs/local-secrets.md).
+
 ## Controls:
 Buttons in the menus can be pressed by either using the triggers on the joysticks or by a pinching motion of the hand. Pieces can be moved by voice commands (e.g. "E2 to E4" or "Knight to F3") or picking them up with a pinching motion of the hand and placing them by letting them go.
 

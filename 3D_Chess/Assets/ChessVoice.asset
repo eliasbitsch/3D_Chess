@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ae5a46bda3295124c99b0e6537ac7252, type: 3}
   m_Name: ChessVoice
   m_EditorClassIdentifier: 
-  _clientAccessToken: NOB4CXJA2TVAPGMOJTM7PYNUCVI46H5L
+  _clientAccessToken: 
   editorVersionTag: 
   buildVersionTag: 
   _appInfo:
