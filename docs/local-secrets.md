@@ -21,9 +21,10 @@ Editor, the SDK writes the client token into that asset; discard the change with
 
 ## Meta AI Agent Bridge (`DevAgentSettings.asset`)
 
-`accessToken` in `3D_Chess/Assets/Resources/DevAgentSettings.asset` stays empty. The Meta XR SDK creates the
-token itself, keeps it in the EditorPrefs of your user and only inserts it while building. If a build is
-interrupted, the value can remain in the file; discard that change.
+`3D_Chess/Assets/Resources/DevAgentSettings.asset` is git-ignored. The Meta XR SDK creates the file
+when the Editor opens the project and writes the access token of this computer into it, on every start. There is
+nothing to fill in. In a fresh clone the AI Assistant panel of the Immersive Debugger is off; switch it on under
+Project Settings > Meta XR > Immersive Debugger.
 
 ## Check
 
