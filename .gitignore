@@ -14,3 +14,4 @@ __pycache__/
 # Credentials stay local, see docs/local-secrets.md
 3D_Chess/ProjectSettings/wit.config
 3D_Chess/Assets/Resources/WitClientToken.txt*
+3D_Chess/Assets/Resources/DevAgentSettings.asset*
